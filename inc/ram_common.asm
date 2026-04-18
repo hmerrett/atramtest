@@ -119,15 +119,17 @@ ram_test_segment:
 
 ; MARK: startseg
 startseg:
-		; XXX - show on the screen that we are starting this segment
 		push	ax
 		push	si
 		push	ds
-		push 	dx		; print the test addresses
+		push 	dx
 
+		cmp	byte [ss:xms_cur_block], 0
+		jne	.pm_addr
+
+		; --- Conventional: display address from ES ---
 		mov	dx, scr_addrs_xy
 		call	scr_goto
-
 		mov	[ss:scrAttr], byte scr_test_header_attr
 		mov	ax, es
 		call	scr_put_hex_ah
@@ -145,7 +147,39 @@ startseg:
 
 		mov	al, ah
 		call	scr_goto_seg
+		jmp	.arrows
 
+	.pm_addr:
+		; --- PM: display address from xms_base_hi + pm_seg_idx ---
+		mov	dx, scr_addrs_xy
+		call	scr_goto
+		mov	[ss:scrAttr], byte scr_test_header_attr
+
+		; Compute start hi byte: xms_base_hi + (pm_seg_idx >> 2)
+		mov	al, [ss:pm_seg_idx]
+		shr	al, 1
+		shr	al, 1			; al = pm_seg_idx / 4
+		add	al, [ss:xms_base_hi]
+		mov	ah, al
+		call	scr_put_hex_ah		; display "HH"
+
+		call	scr_getxy
+		add	dl, 5
+		call	scr_goto
+		call	scr_put_hex_ah		; end hi byte = same (16KB < 64KB)
+
+		pop	dx
+		pop	ds
+		pop	si
+
+		; Grid position: al = pm_seg_idx * 4
+		mov	al, [ss:pm_seg_idx]
+		shl	al, 1
+		shl	al, 1
+		call	scr_goto_seg
+
+	.arrows:
+		; --- Common: draw arrows, read previous errors ---
 		mov	[ss:scrAttr], byte scr_arrow_attr
 		mov	al, 10h
 		call	scr_putc
@@ -163,12 +197,24 @@ startseg:
 
 ; MARK: endseg
 endseg:
-		; XXX - show on the screen that we have finished this segment
 		push	ax
 
+		cmp	byte [ss:xms_cur_block], 0
+		jne	.pm_pos
+
+		; Conventional: position from ES
 		mov	ax, es
 		mov	al, ah
-		call	scr_goto_seg	; position the cursor for the report for this segment
+		jmp	.draw
+
+	.pm_pos:
+		; PM: position from pm_seg_idx
+		mov	al, [ss:pm_seg_idx]
+		shl	al, 1
+		shl	al, 1			; al = pm_seg_idx * 4
+
+	.draw:
+		call	scr_goto_seg
 
 		mov	[ss:scrAttr], byte scr_arrow_attr
 		mov	al, " "

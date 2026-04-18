@@ -1,18 +1,31 @@
+# Build outputs
 *.8k
 *.16k
 *.32k
 *.64k
+*.bin
+*.com
 *.lst
 *.map
 *.debug
+*.dep
 *.i
 *.o
-*.bin
-*.com
-*.dep
-.vscode
-cfg
-roms
-comments
-capture
 version.inc
+
+# MAME runtime state
+cfg/
+nvram/
+capture/
+comments/
+
+# MAME ROM sets (not part of this project)
+roms/
+test/roms/ibm5150/
+test/roms/ibm5170/
+
+# macOS
+.DS_Store
+
+# Editor / IDE
+.vscode/

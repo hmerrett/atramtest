@@ -113,6 +113,27 @@ debug: $(TARGET).debug run
 run: all
 	$(MAME) ibm5160 -inipath ./test -isa1 $(VIDEO) -ramsize $(RAM)K $(DEBUG) $(FLAGS)
 
+# Run on IBM 5170 (AT/286).  Default 2MB RAM.
+# Requires deinterleaved ROMs in test/roms/ibm5170/ — run 'make at-roms' first.
+ATRAM = 2M
+runat: DEBUG_AT = $(if $(DEBUG),-debug)
+runat: all
+	$(MAME) ibm5170 -inipath ./test -isa1 $(VIDEO) -ramsize $(ATRAM) $(DEBUG_AT) $(FLAGS)
+
+debugat: DEBUG = -debug
+debugat: $(TARGET).debug runat
+
+# Create deinterleaved ROM files for ibm5170 from xtramtest.64k
+at-roms: $(TARGET).64k
+	@echo "Deinterleaving $(TARGET).64k for ibm5170 (16-bit bus)..."
+	@python3 -c "\
+	data = open('$(TARGET).64k','rb').read(); \
+	open('test/roms/ibm5170/6480090.u27','wb').write(bytes(data[i] for i in range(0,len(data),2))); \
+	open('test/roms/ibm5170/6480091.u47','wb').write(bytes(data[i] for i in range(1,len(data),2))); \
+	print(f'  u27 (even): {len(data)//2} bytes'); \
+	print(f'  u47 (odd):  {len(data)//2} bytes')"
+	@$(SHASUM) test/roms/ibm5170/6480090.u27 test/roms/ibm5170/6480091.u47
+
 runx: all
 	$(DOSBOXX) -conf test/dosbox-x.conf --set "dosbox memsizekb=$(RAM)" --set "cpu cycles=$(CYCLES)" -machine $(VIDEO) $(FLAGS) -c "boot --bios b:xtramtest.8k" 2>/dev/null
 
@@ -127,7 +148,7 @@ romemu: all
 	eprom -mem 27256 $(TARGET).32k
 
 
-.PHONY: all binaries clean run romburn romemu version debug deps
+.PHONY: all binaries clean run runat debugat at-roms romburn romemu version debug deps
 .NOTINTERMEDIATE:
 
 # all: version $(ROMS)

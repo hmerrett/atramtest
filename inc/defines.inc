@@ -130,6 +130,54 @@ SEG_CGA_VRAM	equ	0xB800		; CGA video RAM segment
 
 SEG_VIDEO_BIOS	equ	0xC000		; Video BIOS segment
 
+; CMOS / Real-Time Clock (AT-class machines)
+IO_CMOS_ADDR	equ	0x70		; CMOS address port (bit 7 = NMI disable)
+IO_CMOS_DATA	equ	0x71		; CMOS data port
+CMOS_SHUTDOWN	equ	0x0F		; Shutdown status byte index
+
+; AT warm-boot conventional RAM locations (in segment 0040h / linear 00400h)
+; These survive CPU reset because only the CPU is reset, not DRAM.
+WARM_SEG	equ	0x0040		; BIOS data area segment
+WARM_FLAG_OFF	equ	0x0072		; 0040:0072 = warm-boot flag (word)
+WARM_FLAG_VAL	equ	0x1234		; Magic value = warm boot
+WARM_IP_OFF	equ	0x0067		; 0040:0067 = return IP (word)
+WARM_SP_OFF	equ	0x0069		; 0040:0069 = return SP (word)
+WARM_SS_OFF	equ	0x006B		; 0040:006B = return SS (word)
+
+; Keyboard Controller 8042 (AT-class machines, for A20 gate control)
+IO_KBC_DATA	equ	0x60		; KBC data port (active low on IBM AT)
+IO_KBC_STAT	equ	0x64		; KBC status register (read)
+IO_KBC_CMD	equ	0x64		; KBC command register (write)
+
+KBC_STAT_OBF	equ	0x01		; Output buffer full (data ready to read)
+KBC_STAT_IBF	equ	0x02		; Input buffer full (don't write yet)
+
+KBC_CMD_RDOUT	equ	0xD0		; Read output port
+KBC_CMD_WROUT	equ	0xD1		; Write output port
+KBC_CMD_DKBD	equ	0xAD		; Disable keyboard interface
+KBC_CMD_EKBD	equ	0xAE		; Enable keyboard interface
+KBC_OUT_A20	equ	0xDF		; Output port value: A20 enabled, reset high
+
+; 286 Protected Mode constants
+SEL_NULL	equ	0x00		; GDT entry 0: null descriptor (required)
+SEL_CODE	equ	0x08		; GDT entry 1: code segment (ROM, execute/read)
+SEL_VIDEO	equ	0x10		; GDT entry 2: data segment (video RAM / SS)
+SEL_TEST	equ	0x18		; GDT entry 3: data segment (RAM under test)
+
+GDT_ENTRIES	equ	4		; Number of GDT entries
+GDT_SIZE	equ	GDT_ENTRIES*8	; 32 bytes
+
+; GDT location in video RAM, above the stack.
+; The stack starts at SP=rwdata_init_sp (0x1000) and grows downward,
+; so offsets at 0x1000 and above are unused.  CGA has 16KB of VRAM,
+; giving us plenty of room.  This keeps the GDT off-screen (the
+; visible display occupies bytes 0-3999).
+gdt_vram_off	equ	0x1000		; 4096: above stack, in upper CGA VRAM
+gdtr_vram_off	equ	gdt_vram_off + GDT_SIZE	; 4128: GDTR pseudo-descriptor
+
+; Protected mode warm-return magic value (kept for reference, no longer used).
+PM_WARM_MAGIC	equ	0x0D0D		; legacy — replaced by WARM_FLAG_VAL
+
 ;-------------------------------------------------------------------------------
 ;Variables stored in unused MDA/CGA video RAM, or 4 KB at A0000.
 ;-------------------------------------------------------------------------------

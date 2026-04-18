@@ -6,6 +6,90 @@
 
 cold_boot:
 		cld
+
+	; -----------------------------------------------------------------
+	; Warm-return check: detect if we are returning from a PM reset.
+	; We use the standard AT warm-boot convention: word 0x1234 at
+	; 0040:0072 in conventional RAM (DRAM survives a CPU-only reset
+	; as long as we reinitialise DRAM refresh promptly).
+	;
+	; IMPORTANT: DRAM refresh is NOT running yet!  We must reinit
+	; PIT ch1 + DMA ch0 BEFORE touching conventional RAM, or the
+	; read may return garbage due to charge decay.  The refresh
+	; init uses only I/O ports (no RAM access), so it is safe to
+	; do first.
+	; -----------------------------------------------------------------
+	.pm_warm_check:
+		; --- Reinitialise DRAM refresh immediately ---
+		; PIT channel 1 → DMA channel 0 auto-init dummy reads
+		; This must happen within ~2 ms of CPU reset to be safe.
+		mov	al, 01010100b		; PIT: chan 1, LSB only, mode 2
+		out	IO_PIT_CTL, al
+		mov	al, 12h			; Reload value 12h
+		out	IO_PIT_CH1, al
+		mov	al, 01000000b		; Latch counter in chan 1
+		out	IO_PIT_CTL, al
+		xor	al, al			; DMA page registers = 0
+		out	IO_DMA_PG2, al
+		out	IO_DMA_PG3, al
+		out	IO_DMA_PG01, al
+		out	IO_DMA_TEMP_CLR, al	; Master clear (stop DMA)
+		mov	al, 01011000b		; DMA ch0: auto-init read
+		out	IO_DMA_MODE, al
+		mov	al, 0FFh		; Refresh byte count
+		out	IO_DMA0_COUNT, al
+		out	IO_DMA0_COUNT, al
+		xor	al, al
+		out	IO_DMA_CMD, al		; Enable DMA controller
+		out	IO_DMA_MASK, al		; Unmask ch0 (0 = ch0, bit2=0 = clear mask)
+
+		; --- Now safe to read conventional RAM ---
+		mov	ax, WARM_SEG		; 0040h
+		mov	ds, ax
+		cmp	word [WARM_FLAG_OFF], WARM_FLAG_VAL  ; [0040:0072] == 0x1234?
+		je	.pm_warm_return
+		jmp	.normal_boot
+
+	.pm_warm_return:
+		; Clear the sentinel immediately so a spurious reset won't
+		; loop back here.
+		mov	word [WARM_FLAG_OFF], 0
+
+		; Read return context from the BDA (DS = 0040h).
+		mov	bx, [WARM_IP_OFF]	; BX = return IP   (0040:0067)
+		mov	cx, [WARM_SP_OFF]	; CX = return SP   (0040:0069)
+		mov	dx, [WARM_SS_OFF]	; DX = return SS   (0040:006B)
+
+		; Restore SS:SP from saved values.
+		mov	ss, dx
+		mov	sp, cx
+
+		; Disable NMI (same as normal boot path)
+		xor	al, al
+		out	IO_NMI_MASK, al
+
+		; Clear GDT display artifacts from row 24.
+		; SS now points to the video segment again, so we can
+		; write directly.
+		mov	di, ss
+		mov	es, di
+		mov	di, gdt_vram_off
+		mov	ax, 0720h		; space + normal attribute
+		mov	cx, (GDT_SIZE + 6 + 1) / 2
+		cld
+		rep	stosw
+
+		; Jump to the saved continuation address.
+		; The caller's stack frame (pushed regs etc.) is intact
+		; because video RAM (SRAM) is not affected by CPU reset,
+		; and conventional RAM was preserved by the early refresh
+		; reinitialisation above.
+		jmp	bx
+
+	.normal_boot:
+	; -----------------------------------------------------------------
+	; Normal cold boot continues below.
+	; -----------------------------------------------------------------
 	.nmi:
 		xor	ax, ax				; Prepare to initialize
 		out	IO_NMI_MASK, al			;   no NMI interrupts

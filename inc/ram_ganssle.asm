@@ -33,7 +33,7 @@ ganssle_one_test:
 		mov	[ss:test_num], al
 		call	scr_test_announce
 		mov	bp, ganssle_segment
-		call	ram_test_upwards
+		call	[ss:ram_fn_up]
 		ret
 
 
@@ -91,5 +91,9 @@ section_restore ; MARK: __ restore __
 
 ; MARK: test_ganssle
 test_ganssle:
+		; Skip conventional RAM test on 286 (same reason as test_dram)
+		cmp	byte [ss:xms_have_286], 0
+		jne	.skip_test_ganssle
 		mov	byte [ss:test_offset], 4	; set the column offset for the test
 		call	ram_test_ganssle
+	.skip_test_ganssle:

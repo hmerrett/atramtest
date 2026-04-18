@@ -19,6 +19,20 @@ section .rwdata ; MARK: __ .rwdata __
 
 	test_offset	db	?	; test x offset on screen (how many columns to the right)
 
+	; XMS / protected mode state
+	xms_have_286	db	?	; nonzero if 286+ CPU detected
+	xms_have_a20	db	?	; nonzero if A20 gate enabled
+	xms_num_blocks	db	?	; number of 640K XMS blocks found above 1MB
+	xms_cur_block	db	?	; current block index (0=conventional, 1+=XMS)
+	xms_base_lo	dw	?	; current block physical base address, bits 0-15
+	xms_base_hi	db	?	; current block physical base address, bits 16-23
+	pm_seg_idx	db	?	; segment index within block for PM grid display (0-39)
+	pm_saved_ss	dw	?	; real-mode SS saved before entering PM (for warm return)
+
+	; Function pointers for test iterators (conventional vs PM)
+	ram_fn_up	dw	?	; -> ram_test_upwards or pm_ram_test_upwards
+	ram_fn_down	dw	?	; -> ram_test_downwards or pm_ram_test_downwards
+
 ; ---------------------------------------------------------------------------
 section .romdata ; MARK: __ .romdata __
 ; ---------------------------------------------------------------------------
@@ -57,8 +71,6 @@ scr_k_labels		db 	grid_k_attr, x_k_start,    y_grid_start+ 5, " 64K", 0
 			db 	grid_k_attr, x_k_start+32, y_grid_start+10, "384K", 0
 			db 	grid_k_attr, x_k_start+48, y_grid_start+ 5, "448K", 0
 			db 	grid_k_attr, x_k_start+48, y_grid_start+10, "512K", 0
-			db 	grid_k_attr, x_k_start+64, y_grid_start+ 5, "576K", 0
-			db 	grid_k_attr, x_k_start+64, y_grid_start+10, "640K", 0
 			db	scr_test_label_attr,  x_ss-4,    y_ss,       "SS:", 0
 			db	scr_test_label_attr,  x_pass-6,  y_pass,   "Pass:", 0
 			db	scr_test_label_attr,  x_test-6,  y_test,   "Test:", 0
@@ -89,9 +101,20 @@ scr_err_attr		equ	0x0C
 scr_ok_attr		equ	0x07
 scr_arrow_attr		equ	0x0A
 
+; Block indicator (shows which memory region is being tested)
+y_blk			equ	2		; row 2 (empty row between title and byline)
+x_blk			equ	1
+scr_blk_xy		equ	xy( x_blk, y_blk )
+scr_blk_label_attr	equ	0x03		; dark cyan, same as other labels
+scr_blk_value_attr	equ	0x0F		; bright white
+
+scr_blk_lbl		asciiz	"Blk:"
+scr_blk_conv		asciiz	"0-640K  "	; conventional, 8 chars padded
+
 ; ---------------------------------------------------------------------------
 section .lib ; MARK: __ .lib __
 ; ---------------------------------------------------------------------------
+
 
 ; get the byte value of two hex digits from the screen
 ; inputs:
@@ -549,6 +572,56 @@ scr_goto_seg:
 		ret
 
 
+; MARK: scr_show_block
+; Display the current block indicator on row 2.
+; Shows "Blk:0-640K" for conventional, or "Blk:HH0000" for XMS blocks
+; where HH is the high byte of the 24-bit physical base address.
+;
+; input:
+;	[ss:xms_cur_block] = block number (0 = conventional)
+;	[ss:xms_base_hi]   = bits 16-23 of block physical base (for XMS)
+;	[ss:xms_base_lo]   = bits 0-15 of block physical base (for XMS)
+; preserves: bx, di
+; destroys: ax, cx, dx, si, ds
+scr_show_block:
+		push	ds
+		mov	ax, cs
+		mov	ds, ax			; DS = CS for ROM strings
+
+		mov	dx, scr_blk_xy
+		call	scr_goto
+
+		mov	ah, scr_blk_label_attr
+		call	scr_set_attr
+		mov	si, scr_blk_lbl		; "Blk:"
+		call	scr_puts
+
+		mov	ah, scr_blk_value_attr
+		call	scr_set_attr
+
+		cmp	byte [ss:xms_cur_block], 0
+		jne	.xms
+
+		; Conventional RAM: show "0-640K  "
+		mov	si, scr_blk_conv
+		call	scr_puts
+		jmp	.done
+
+	.xms:	; XMS block: show the 24-bit physical address as HH:LLLL
+		mov	ah, [ss:xms_base_hi]
+		call	scr_put_hex_ah		; 2 hex digits for bits 16-23
+
+		mov	ax, [ss:xms_base_lo]
+		call	scr_put_hex_ax		; 4 hex digits for bits 0-15
+		; pad with 2 spaces to overwrite previous text
+		mov	al, ' '
+		call	scr_putc
+		call	scr_putc
+
+	.done:	pop	ds
+		ret
+
+
 ; MARK: draw_ram_headers
 draw_ram_headers:
 		push	ds
@@ -561,7 +634,7 @@ draw_ram_headers:
 		mov	dl, x_grid_start-x_grid_loffs
 		call	scr_goto
 
-		mov	cx, 5
+		mov	cx, 4
 	.hloop:	
 		mov	ah, grid_head_attr
 		call	scr_set_attr
@@ -577,7 +650,7 @@ draw_ram_headers:
 		call	scr_set_attr
 
 		; now print the block labels
-		mov	cx, 40			; 16 address labels
+		mov	cx, 32			; address labels (4 columns × 8 rows)
 		mov	al, 0			; segment counter
 	.lloop:	
 		call	scr_goto_seg

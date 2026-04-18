@@ -10,7 +10,7 @@ section_save
 section .romdata ; MARK: __ .rwdata __
 ; ---------------------------------------------------------------------------
 
-option_prompt: db 13, 10, " XTRAMTEST - Press T to start ", 0
+option_prompt: db 13, 10, " ATRAMTEST - Press T to start ", 0
 option_skip: db "(skipping)", 13, 10, 0
 
 
@@ -138,6 +138,6 @@ runtest:
 		mov	ah, 1			; hide cursor using BIOS call
 		mov	cx, 0x2000		
 		int	0x10
-		jmp	xtramtest_start
+		jmp	atramtest_start
 
 

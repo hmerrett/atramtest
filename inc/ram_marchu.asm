@@ -66,12 +66,12 @@ marchu:
 
 .test_up:
 		call	scr_test_announce
-		call	ram_test_upwards
+		call	[ss:ram_fn_up]
 		jmp	.finish
 
 .test_down:
 		call	scr_test_announce
-		call	ram_test_downwards
+		call	[ss:ram_fn_down]
 .finish:
 		simulate_errors
 		inc	word [ss:test_num]
@@ -164,6 +164,11 @@ section_restore ; MARK: __ restore __
 ; ---------------------------------------------------------------------------
 ; MARK: test_dram
 test_dram:
+		; Skip conventional RAM test on 286 (we're in PM, can't use
+		; real-mode iterators; XMS blocks are tested separately below)
+		cmp	byte [ss:xms_have_286], 0
+		jne	.skip_test_dram
 		mov	byte [ss:test_offset], 0	; set the column offset for the test
 		call	marchu
+	.skip_test_dram:
 
